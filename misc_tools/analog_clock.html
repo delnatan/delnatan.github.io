@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Clock</title>
+<link rel="icon" id="favicon" href="data:," />
+<style>
+  :root {
+    --bg: #f4f2ee;
+    --face: #fbfaf7;
+    --ink: #22252a;
+    --muted: #8b8f96;
+    --faint: #d9d6cf;
+    --accent: #e0612f;
+    --ring: #4a7fb5;
+    --shadow: rgba(40, 35, 25, 0.10);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #131417;
+      --face: #1b1d21;
+      --ink: #eceae6;
+      --muted: #80848c;
+      --faint: #2e3137;
+      --accent: #f07a45;
+      --ring: #6f9fd2;
+      --shadow: rgba(0, 0, 0, 0.45);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #131417;
+    --face: #1b1d21;
+    --ink: #eceae6;
+    --muted: #80848c;
+    --faint: #2e3137;
+    --accent: #f07a45;
+    --ring: #6f9fd2;
+    --shadow: rgba(0, 0, 0, 0.45);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5vh;
+    overflow: hidden;
+    user-select: none;
+  }
+  svg.clock {
+    width: min(88vw, 72vh);
+    height: auto;
+    display: block;
+    overflow: visible;
+  }
+  .face { fill: var(--face); filter: drop-shadow(0 6px 24px var(--shadow)); }
+  .tick-min { stroke: var(--faint); stroke-width: 1.6; stroke-linecap: round; }
+  .tick-hr  { stroke: var(--ink); stroke-width: 3.2; stroke-linecap: round; }
+  .num {
+    fill: var(--ink);
+    font-size: 22px;
+    font-weight: 300;
+    text-anchor: middle;
+    dominant-baseline: central;
+    font-variant-numeric: tabular-nums;
+  }
+  .ampm {
+    fill: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-anchor: middle;
+  }
+  .ring-track { fill: none; stroke: var(--faint); stroke-width: 3; }
+  .ring-fill  { fill: none; stroke: var(--ring); stroke-width: 3; stroke-linecap: round; }
+  .ring-tick  { stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; }
+  .ring-label { fill: var(--muted); font-size: 9.5px; text-anchor: middle; dominant-baseline: central; letter-spacing: 0.04em; }
+  .ring-dot   { fill: var(--ring); stroke: var(--bg); stroke-width: 2; }
+
+  .hand-hr  { stroke: var(--ink); stroke-width: 8;   stroke-linecap: round; }
+  .hand-min { stroke: var(--ink); stroke-width: 5;   stroke-linecap: round; }
+  .hand-sec { stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; }
+  .hub      { fill: var(--ink); }
+  .hub-sec  { fill: var(--accent); }
+  .hub-pin  { fill: var(--face); }
+
+  .date { text-align: center; line-height: 1.25; }
+  .date .dow {
+    font-size: clamp(20px, 3.6vh, 34px);
+    font-weight: 300;
+    letter-spacing: 0.02em;
+  }
+  .date .full {
+    font-size: clamp(14px, 2.2vh, 20px);
+    color: var(--muted);
+    margin-top: 0.15em;
+  }
+  .date .left {
+    font-size: clamp(12px, 1.7vh, 15px);
+    color: var(--muted);
+    margin-top: 0.7em;
+    font-variant-numeric: tabular-nums;
+  }
+  .date .left b { color: var(--ring); font-weight: 600; }
+
+  .theme-btn {
+    position: fixed; top: 14px; right: 14px;
+    background: none; border: 1px solid var(--faint); color: var(--muted);
+    border-radius: 999px; width: 34px; height: 34px; cursor: pointer;
+    font-size: 15px; line-height: 1; opacity: 0; transition: opacity .3s;
+  }
+  body:hover .theme-btn { opacity: 1; }
+</style>
+</head>
+<body>
+  <button class="theme-btn" id="themeBtn" title="Toggle light/dark">◐</button>
+
+  <svg class="clock" viewBox="-16 -16 432 432" aria-label="Analog clock">
+    <!-- 24-hour day ring: midnight at top, fills clockwise through the day -->
+    <g id="dayRing">
+      <circle class="ring-track" cx="200" cy="200" r="192" />
+      <circle id="ringFill" class="ring-fill" cx="200" cy="200" r="192"
+              transform="rotate(-90 200 200)" />
+    </g>
+    <circle class="face" cx="200" cy="200" r="176" />
+    <g id="ticks"></g>
+    <g id="nums"></g>
+    <text id="ampm" class="ampm" x="200" y="262">AM</text>
+
+    <line id="hHand" class="hand-hr"  x1="200" y1="214" x2="200" y2="108" />
+    <line id="mHand" class="hand-min" x1="200" y1="218" x2="200" y2="62" />
+    <circle class="hub" cx="200" cy="200" r="7" />
+    <line id="sHand" class="hand-sec" x1="200" y1="228" x2="200" y2="44" />
+    <circle class="hub-sec" cx="200" cy="200" r="4" />
+    <circle class="hub-pin" cx="200" cy="200" r="1.6" />
+  </svg>
+
+  <div class="date">
+    <div class="dow" id="dow"></div>
+    <div class="full" id="full"></div>
+    <div class="left" id="left"></div>
+  </div>
+
+<script>
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const C = 200;
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, attrs, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    parent.appendChild(n);
+    return n;
+  };
+  const polar = (r, deg) => {
+    const a = (deg - 90) * Math.PI / 180;
+    return [C + r * Math.cos(a), C + r * Math.sin(a)];
+  };
+
+  // Dial ticks
+  const ticks = $('ticks');
+  for (let i = 0; i < 60; i++) {
+    const major = i % 5 === 0;
+    const [x1, y1] = polar(major ? 150 : 160, i * 6);
+    const [x2, y2] = polar(166, i * 6);
+    el('line', { x1, y1, x2, y2, class: major ? 'tick-hr' : 'tick-min' }, ticks);
+  }
+  // Numerals
+  const nums = $('nums');
+  for (let h = 1; h <= 12; h++) {
+    const [x, y] = polar(128, h * 30);
+    el('text', { x, y, class: 'num' }, nums).textContent = h;
+  }
+  // Day ring markers (0, 6, 12, 18 h) — labels sit just outside the ring
+  const ring = $('dayRing');
+  [[0, '0'], [6, '6'], [12, '12'], [18, '18']].forEach(([h, label]) => {
+    const deg = h * 15;
+    const [x1, y1] = polar(188, deg);
+    const [x2, y2] = polar(196, deg);
+    el('line', { x1, y1, x2, y2, class: 'ring-tick' }, ring);
+    const [tx, ty] = polar(206, deg);
+    el('text', { x: tx, y: ty, class: 'ring-label' }, ring).textContent = label;
+  });
+  const ringDot = el('circle', { r: 4.5, class: 'ring-dot' }, ring);
+  const ringFill = $('ringFill');
+  const RING_C = 2 * Math.PI * 192;
+  ringFill.setAttribute('stroke-dasharray', `0 ${RING_C}`);
+
+  const hHand = $('hHand'), mHand = $('mHand'), sHand = $('sHand');
+  const rot = (node, deg) => node.setAttribute('transform', `rotate(${deg} ${C} ${C})`);
+
+  const fmtDow = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+  const fmtFull = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+  const fmtTitle = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  const fmtTitleDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+  let lastMinute = -1;
+
+  function frame() {
+    const now = new Date();
+    const ms = now.getMilliseconds();
+    const s = now.getSeconds() + ms / 1000;
+    const m = now.getMinutes() + s / 60;
+    const h = (now.getHours() % 12) + m / 60;
+
+    rot(sHand, s * 6);
+    rot(mHand, m * 6);
+    rot(hHand, h * 30);
+
+    // Day progress
+    const dayFrac = (now.getHours() + m / 60) / 24;
+    ringFill.setAttribute('stroke-dasharray', `${dayFrac * RING_C} ${RING_C}`);
+    const [dx, dy] = polar(192, dayFrac * 360);
+    ringDot.setAttribute('cx', dx);
+    ringDot.setAttribute('cy', dy);
+
+    updateText(now);
+    requestAnimationFrame(frame);
+  }
+
+  // Text, tab title and favicon: also driven by a timer so they keep
+  // updating while the tab is in the background (rAF pauses there).
+  function updateText(now) {
+    const minuteKey = now.getHours() * 60 + now.getMinutes();
+    if (minuteKey !== lastMinute) {
+      lastMinute = minuteKey;
+      $('ampm').textContent = now.getHours() < 12 ? 'AM' : 'PM';
+      $('dow').textContent = fmtDow.format(now);
+      $('full').textContent = fmtFull.format(now);
+      const leftMin = 24 * 60 - minuteKey;
+      const lh = Math.floor(leftMin / 60), lm = leftMin % 60;
+      $('left').innerHTML = `<b>${lh} h ${String(lm).padStart(2, '0')} m</b> until midnight`;
+      document.title = `${fmtTitle.format(now)} · ${fmtTitleDate.format(now)}`;
+      drawFavicon(now);
+    }
+  }
+  setInterval(() => updateText(new Date()), 1000);
+
+  // Tiny analog clock as the tab icon (updates once a minute)
+  const fav = document.createElement('canvas');
+  fav.width = fav.height = 64;
+  function drawFavicon(now) {
+    const g = fav.getContext('2d');
+    const cs = getComputedStyle(document.documentElement);
+    const ink = cs.getPropertyValue('--ink').trim();
+    const face = cs.getPropertyValue('--face').trim();
+    const accent = cs.getPropertyValue('--accent').trim();
+    g.clearRect(0, 0, 64, 64);
+    g.beginPath(); g.arc(32, 32, 30, 0, 2 * Math.PI);
+    g.fillStyle = face; g.fill();
+    g.lineWidth = 3; g.strokeStyle = ink; g.stroke();
+    const hand = (deg, len, w, color) => {
+      const a = (deg - 90) * Math.PI / 180;
+      g.beginPath(); g.moveTo(32, 32);
+      g.lineTo(32 + len * Math.cos(a), 32 + len * Math.sin(a));
+      g.lineWidth = w; g.lineCap = 'round'; g.strokeStyle = color; g.stroke();
+    };
+    const m = now.getMinutes();
+    hand(((now.getHours() % 12) + m / 60) * 30, 15, 5, ink);
+    hand(m * 6, 23, 3.5, ink);
+    g.beginPath(); g.arc(32, 32, 3.5, 0, 2 * Math.PI); g.fillStyle = accent; g.fill();
+    $('favicon').href = fav.toDataURL('image/png');
+  }
+
+  // Theme toggle (remembered per browser)
+  const root = document.documentElement;
+  try { const t = localStorage.getItem('clock-theme'); if (t) root.dataset.theme = t; } catch (e) {}
+  $('themeBtn').addEventListener('click', () => {
+    const dark = root.dataset.theme
+      ? root.dataset.theme === 'dark'
+      : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('clock-theme', root.dataset.theme); } catch (e) {}
+    lastMinute = -1; // redraw favicon in new colors
+  });
+
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
