@@ -53,8 +53,20 @@
     overflow: hidden;
     user-select: none;
   }
+  .clocks {
+    display: flex;
+    gap: 6vw;
+    align-items: flex-start;
+    justify-content: center;
+  }
+  .zone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2.5vh;
+  }
   svg.clock {
-    width: min(88vw, 72vh);
+    width: min(42vw, 62vh);
     height: auto;
     display: block;
     overflow: visible;
@@ -90,14 +102,29 @@
   .hub-sec  { fill: var(--accent); }
   .hub-pin  { fill: var(--face); }
 
+  @media (max-aspect-ratio: 1/1) {
+    .clocks { flex-direction: column; gap: 3vh; }
+    .zone { flex-direction: row; gap: 5vw; }
+    svg.clock { width: min(52vw, 34vh); }
+    .date { text-align: left; }
+  }
+
   .date { text-align: center; line-height: 1.25; }
+  .date .place {
+    font-size: clamp(11px, 1.6vh, 14px);
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.4em;
+  }
   .date .dow {
-    font-size: clamp(20px, 3.6vh, 34px);
+    font-size: clamp(18px, 3.2vh, 30px);
     font-weight: 300;
     letter-spacing: 0.02em;
   }
   .date .full {
-    font-size: clamp(14px, 2.2vh, 20px);
+    font-size: clamp(13px, 2vh, 18px);
     color: var(--muted);
     margin-top: 0.15em;
   }
@@ -121,31 +148,7 @@
 <body>
   <button class="theme-btn" id="themeBtn" title="Toggle light/dark">◐</button>
 
-  <svg class="clock" viewBox="-16 -16 432 432" aria-label="Analog clock">
-    <!-- 24-hour day ring: midnight at top, fills clockwise through the day -->
-    <g id="dayRing">
-      <circle class="ring-track" cx="200" cy="200" r="192" />
-      <circle id="ringFill" class="ring-fill" cx="200" cy="200" r="192"
-              transform="rotate(-90 200 200)" />
-    </g>
-    <circle class="face" cx="200" cy="200" r="176" />
-    <g id="ticks"></g>
-    <g id="nums"></g>
-    <text id="ampm" class="ampm" x="200" y="262">AM</text>
-
-    <line id="hHand" class="hand-hr"  x1="200" y1="214" x2="200" y2="108" />
-    <line id="mHand" class="hand-min" x1="200" y1="218" x2="200" y2="62" />
-    <circle class="hub" cx="200" cy="200" r="7" />
-    <line id="sHand" class="hand-sec" x1="200" y1="228" x2="200" y2="44" />
-    <circle class="hub-sec" cx="200" cy="200" r="4" />
-    <circle class="hub-pin" cx="200" cy="200" r="1.6" />
-  </svg>
-
-  <div class="date">
-    <div class="dow" id="dow"></div>
-    <div class="full" id="full"></div>
-    <div class="left" id="left"></div>
-  </div>
+  <div class="clocks" id="clocks"></div>
 
 <script>
 (() => {
@@ -163,89 +166,158 @@
     return [C + r * Math.cos(a), C + r * Math.sin(a)];
   };
 
-  // Dial ticks
-  const ticks = $('ticks');
-  for (let i = 0; i < 60; i++) {
-    const major = i % 5 === 0;
-    const [x1, y1] = polar(major ? 150 : 160, i * 6);
-    const [x2, y2] = polar(166, i * 6);
-    el('line', { x1, y1, x2, y2, class: major ? 'tick-hr' : 'tick-min' }, ticks);
-  }
-  // Numerals
-  const nums = $('nums');
-  for (let h = 1; h <= 12; h++) {
-    const [x, y] = polar(128, h * 30);
-    el('text', { x, y, class: 'num' }, nums).textContent = h;
-  }
-  // Day ring markers (0, 6, 12, 18 h) — labels sit just outside the ring
-  const ring = $('dayRing');
-  [[0, '0'], [6, '6'], [12, '12'], [18, '18']].forEach(([h, label]) => {
-    const deg = h * 15;
-    const [x1, y1] = polar(188, deg);
-    const [x2, y2] = polar(196, deg);
-    el('line', { x1, y1, x2, y2, class: 'ring-tick' }, ring);
-    const [tx, ty] = polar(206, deg);
-    el('text', { x: tx, y: ty, class: 'ring-label' }, ring).textContent = label;
-  });
-  const ringDot = el('circle', { r: 4.5, class: 'ring-dot' }, ring);
-  const ringFill = $('ringFill');
-  const RING_C = 2 * Math.PI * 192;
-  ringFill.setAttribute('stroke-dasharray', `0 ${RING_C}`);
+  const ZONES = [
+    { tz: 'America/Los_Angeles', label: 'Davis, CA' },
+    { tz: 'Europe/Paris',        label: 'Brittany, France' },
+  ];
 
-  const hHand = $('hHand'), mHand = $('mHand'), sHand = $('sHand');
+  const RING_C = 2 * Math.PI * 192;
   const rot = (node, deg) => node.setAttribute('transform', `rotate(${deg} ${C} ${C})`);
 
-  const fmtDow = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
-  const fmtFull = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
-  const fmtTitle = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-  const fmtTitleDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  function buildClock(zone) {
+    const wrap = document.createElement('div');
+    wrap.className = 'zone';
+    wrap.innerHTML = `
+      <svg class="clock" viewBox="-16 -16 432 432" aria-label="Analog clock, ${zone.label}">
+        <g class="dayRing">
+          <circle class="ring-track" cx="200" cy="200" r="192" />
+          <circle class="ring-fill" cx="200" cy="200" r="192" transform="rotate(-90 200 200)"
+                  stroke-dasharray="0 ${RING_C}" />
+        </g>
+        <circle class="face" cx="200" cy="200" r="176" />
+        <g class="ticks"></g>
+        <g class="nums"></g>
+        <text class="ampm" x="200" y="262">AM</text>
+        <line class="hand-hr"  x1="200" y1="214" x2="200" y2="108" />
+        <line class="hand-min" x1="200" y1="218" x2="200" y2="62" />
+        <circle class="hub" cx="200" cy="200" r="7" />
+        <line class="hand-sec" x1="200" y1="228" x2="200" y2="44" />
+        <circle class="hub-sec" cx="200" cy="200" r="4" />
+        <circle class="hub-pin" cx="200" cy="200" r="1.6" />
+      </svg>
+      <div class="date">
+        <div class="place">${zone.label}</div>
+        <div class="dow"></div>
+        <div class="full"></div>
+        <div class="left"></div>
+      </div>`;
+    $('clocks').appendChild(wrap);
+    const q = (sel) => wrap.querySelector(sel);
 
-  let lastMinute = -1;
+    // Dial ticks
+    const ticks = q('.ticks');
+    for (let i = 0; i < 60; i++) {
+      const major = i % 5 === 0;
+      const [x1, y1] = polar(major ? 150 : 160, i * 6);
+      const [x2, y2] = polar(166, i * 6);
+      el('line', { x1, y1, x2, y2, class: major ? 'tick-hr' : 'tick-min' }, ticks);
+    }
+    // Numerals
+    const nums = q('.nums');
+    for (let h = 1; h <= 12; h++) {
+      const [x, y] = polar(128, h * 30);
+      el('text', { x, y, class: 'num' }, nums).textContent = h;
+    }
+    // Day ring markers (0, 6, 12, 18 h) — labels sit just outside the ring
+    const ring = q('.dayRing');
+    [0, 6, 12, 18].forEach((h) => {
+      const deg = h * 15;
+      const [x1, y1] = polar(188, deg);
+      const [x2, y2] = polar(196, deg);
+      el('line', { x1, y1, x2, y2, class: 'ring-tick' }, ring);
+      const [tx, ty] = polar(206, deg);
+      el('text', { x: tx, y: ty, class: 'ring-label' }, ring).textContent = h;
+    });
+
+    // Wall-clock offset of this zone from UTC, refreshed each minute (handles DST)
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone.tz, hourCycle: 'h23',
+      year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', second: 'numeric',
+    });
+    let offset = 0, offsetKey = -1;
+    const zoned = (now) => {
+      const key = Math.floor(now.getTime() / 60000);
+      if (key !== offsetKey) {
+        offsetKey = key;
+        const p = {};
+        for (const { type, value } of parts.formatToParts(now)) p[type] = +value;
+        const wall = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second);
+        offset = wall - (now.getTime() - now.getMilliseconds());
+      }
+      return new Date(now.getTime() + offset); // read with getUTC*()
+    };
+
+    return {
+      zone, zoned,
+      hHand: q('.hand-hr'), mHand: q('.hand-min'), sHand: q('.hand-sec'),
+      ringFill: q('.ring-fill'),
+      ringDot: el('circle', { r: 4.5, class: 'ring-dot' }, ring),
+      ampm: q('.ampm'), dow: q('.dow'), full: q('.full'), left: q('.left'),
+      fmtDow: new Intl.DateTimeFormat(undefined, { timeZone: zone.tz, weekday: 'long' }),
+      fmtFull: new Intl.DateTimeFormat(undefined, { timeZone: zone.tz, month: 'long', day: 'numeric', year: 'numeric' }),
+      fmtTitle: new Intl.DateTimeFormat(undefined, { timeZone: zone.tz, hour: 'numeric', minute: '2-digit' }),
+      lastMinute: -1,
+    };
+  }
+
+  const clocks = ZONES.map(buildClock);
 
   function frame() {
     const now = new Date();
-    const ms = now.getMilliseconds();
-    const s = now.getSeconds() + ms / 1000;
-    const m = now.getMinutes() + s / 60;
-    const h = (now.getHours() % 12) + m / 60;
+    for (const c of clocks) {
+      const t = c.zoned(now);
+      const s = t.getUTCSeconds() + now.getMilliseconds() / 1000;
+      const m = t.getUTCMinutes() + s / 60;
+      const h = (t.getUTCHours() % 12) + m / 60;
 
-    rot(sHand, s * 6);
-    rot(mHand, m * 6);
-    rot(hHand, h * 30);
+      rot(c.sHand, s * 6);
+      rot(c.mHand, m * 6);
+      rot(c.hHand, h * 30);
 
-    // Day progress
-    const dayFrac = (now.getHours() + m / 60) / 24;
-    ringFill.setAttribute('stroke-dasharray', `${dayFrac * RING_C} ${RING_C}`);
-    const [dx, dy] = polar(192, dayFrac * 360);
-    ringDot.setAttribute('cx', dx);
-    ringDot.setAttribute('cy', dy);
-
+      // Day progress
+      const dayFrac = (t.getUTCHours() + m / 60) / 24;
+      c.ringFill.setAttribute('stroke-dasharray', `${dayFrac * RING_C} ${RING_C}`);
+      const [dx, dy] = polar(192, dayFrac * 360);
+      c.ringDot.setAttribute('cx', dx);
+      c.ringDot.setAttribute('cy', dy);
+    }
     updateText(now);
     requestAnimationFrame(frame);
   }
 
   // Text, tab title and favicon: also driven by a timer so they keep
   // updating while the tab is in the background (rAF pauses there).
+  let forceRedraw = false;
   function updateText(now) {
-    const minuteKey = now.getHours() * 60 + now.getMinutes();
-    if (minuteKey !== lastMinute) {
-      lastMinute = minuteKey;
-      $('ampm').textContent = now.getHours() < 12 ? 'AM' : 'PM';
-      $('dow').textContent = fmtDow.format(now);
-      $('full').textContent = fmtFull.format(now);
+    let changed = forceRedraw;
+    forceRedraw = false;
+    for (const c of clocks) {
+      const t = c.zoned(now);
+      const minuteKey = t.getUTCHours() * 60 + t.getUTCMinutes();
+      if (minuteKey === c.lastMinute && !changed) continue;
+      changed = true;
+      c.lastMinute = minuteKey;
+      c.ampm.textContent = t.getUTCHours() < 12 ? 'AM' : 'PM';
+      c.dow.textContent = c.fmtDow.format(now);
+      c.full.textContent = c.fmtFull.format(now);
       const leftMin = 24 * 60 - minuteKey;
       const lh = Math.floor(leftMin / 60), lm = leftMin % 60;
-      $('left').innerHTML = `<b>${lh} h ${String(lm).padStart(2, '0')} m</b> until midnight`;
-      document.title = `${fmtTitle.format(now)} · ${fmtTitleDate.format(now)}`;
-      drawFavicon(now);
+      c.left.innerHTML = `<b>${lh} h ${String(lm).padStart(2, '0')} m</b> until midnight`;
+    }
+    if (changed) {
+      document.title = clocks
+        .map((c) => `${c.fmtTitle.format(now)} ${c.zone.label.split(',')[0]}`)
+        .join(' · ');
+      drawFavicon(clocks[0].zoned(now));
     }
   }
   setInterval(() => updateText(new Date()), 1000);
 
-  // Tiny analog clock as the tab icon (updates once a minute)
+  // Tiny analog clock (Davis time) as the tab icon (updates once a minute)
   const fav = document.createElement('canvas');
   fav.width = fav.height = 64;
-  function drawFavicon(now) {
+  function drawFavicon(t) {
     const g = fav.getContext('2d');
     const cs = getComputedStyle(document.documentElement);
     const ink = cs.getPropertyValue('--ink').trim();
@@ -261,8 +333,8 @@
       g.lineTo(32 + len * Math.cos(a), 32 + len * Math.sin(a));
       g.lineWidth = w; g.lineCap = 'round'; g.strokeStyle = color; g.stroke();
     };
-    const m = now.getMinutes();
-    hand(((now.getHours() % 12) + m / 60) * 30, 15, 5, ink);
+    const m = t.getUTCMinutes();
+    hand(((t.getUTCHours() % 12) + m / 60) * 30, 15, 5, ink);
     hand(m * 6, 23, 3.5, ink);
     g.beginPath(); g.arc(32, 32, 3.5, 0, 2 * Math.PI); g.fillStyle = accent; g.fill();
     $('favicon').href = fav.toDataURL('image/png');
@@ -277,7 +349,7 @@
       : matchMedia('(prefers-color-scheme: dark)').matches;
     root.dataset.theme = dark ? 'light' : 'dark';
     try { localStorage.setItem('clock-theme', root.dataset.theme); } catch (e) {}
-    lastMinute = -1; // redraw favicon in new colors
+    forceRedraw = true; // redraw favicon in new colors
   });
 
   requestAnimationFrame(frame);
